@@ -35,11 +35,19 @@
                 'no-grpc-header: true' 'session-placement: path' 'seq-placement: path'; do
                 check grep -Fqx "    $parameter" "$scratch/$mode.yaml"
             done
-            check grep -q '^      max-concurrency: "16-32"$' "$scratch/$mode.yaml"
+            if grep -q 'max-concurrency:' "$scratch/$mode.yaml"; then
+                echo "FAIL: legacy max-concurrency was exported for $mode"; exit 1
+            fi
+        fi
+        if [[ $mode == single ]]; then
+            check grep -q '^    mode: stream-one$' "$scratch/$mode.yaml"
+            check grep -q '^      max-connections: "3-4"$' "$scratch/$mode.yaml"
         fi
         if [[ $mode == split ]]; then
+            check grep -q '^    mode: stream-up$' "$scratch/$mode.yaml"
+            check grep -q '^      max-connections: "2-3"$' "$scratch/$mode.yaml"
             check grep -q '^      client-fingerprint: firefox$' "$scratch/$mode.yaml"
-            check grep -q '^        max-concurrency: "8-16"$' "$scratch/$mode.yaml"
+            check grep -q '^        max-connections: "3-4"$' "$scratch/$mode.yaml"
             if grep -qE '^      (x-padding-|no-grpc-header:|session-placement:|seq-placement:)' "$scratch/$mode.yaml"; then
                 echo 'FAIL: ignored download-settings overrides were exported'; exit 1
             fi

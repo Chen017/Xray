@@ -174,12 +174,29 @@ entry_file="$is_conf_dir/99_relay_in.json"
 atomic_json "$entry_file" "$(jq '(.inbounds[] | select(.tag=="relay-entry-v4") | .settings.clients[]) += {flow:"xtls-rprx-vision"}' "$entry_file")"
 printf '3\n' > "$is_core_dir/.schema-version"
 check migrate_installation
-check test "$(cat "$is_core_dir/.schema-version")" = 4
+check test "$(cat "$is_core_dir/.schema-version")" = 5
 check jq -e 'all(.inbounds[] | select(.tag=="relay-entry-v4") | .settings.clients[]; has("flow")|not) and any(.inbounds[] | select(.tag=="relay-in") | .settings.clients[]; .flow=="xtls-rprx-vision")' "$entry_file"
 entry_after=$(cat "$entry_file")
 check migrate_installation
 check test "$(cat "$entry_file")" = "$entry_after"
 pass 'schema 3 public entry loses stale Vision flow, preserves inter-server Vision and migrates idempotently'
+# Schema 4 -> 5 migration: legacy maxConcurrency "16-32" -> maxConnections "2-3", preserving custom overrides.
+xmux_node="$is_conf_dir/VLESS-REALITY-443.json"
+atomic_json "$xmux_node" "$(jq '(.inbounds[] | select(.streamSettings.network=="xhttp") | .streamSettings.xhttpSettings.xmux) |= (del(.maxConnections) | .maxConcurrency = "16-32")' "$xmux_node")"
+printf '4\n' > "$is_core_dir/.schema-version"
+check migrate_installation
+check test "$(cat "$is_core_dir/.schema-version")" = 5
+check jq -e 'any(.inbounds[]; .streamSettings.network=="xhttp" and .streamSettings.xhttpSettings.xmux.maxConnections=="2-3" and (.streamSettings.xhttpSettings.xmux | has("maxConcurrency") | not))' "$xmux_node"
+xmux_after=$(cat "$xmux_node")
+check migrate_installation
+check test "$(cat "$xmux_node")" = "$xmux_after"
+# Custom maxConcurrency must not be overwritten by migration.
+atomic_json "$xmux_node" "$(jq '(.inbounds[] | select(.streamSettings.network=="xhttp") | .streamSettings.xhttpSettings.xmux) |= (del(.maxConnections) | .maxConcurrency = "4-8")' "$xmux_node")"
+printf '4\n' > "$is_core_dir/.schema-version"
+check migrate_installation
+check jq -e 'any(.inbounds[]; .streamSettings.network=="xhttp" and .streamSettings.xhttpSettings.xmux.maxConcurrency=="4-8" and (.streamSettings.xhttpSettings.xmux | has("maxConnections") | not))' "$xmux_node"
+atomic_json "$xmux_node" "$xmux_after"
+pass 'schema 4 -> 5 migrates default XMUX maxConcurrency to maxConnections idempotently and preserves custom values'
 check config_transaction relay_apply_remove landing
 check config_transaction relay_apply_line 203.0.113.20 30001 "$transport_uuid" "$vlessenc_encryption" "$("$is_core_bin" uuid)"
 check jq -e '.routing.rules[0].ip==["geoip:private"] and .routing.rules[1].outboundTag=="relay-out"' "$is_config_json"
@@ -421,11 +438,15 @@ script_fixture=incomplete-sh.zip
 if safe_update sh "$target_sh_ver"; then echo 'FAIL: incomplete script package accepted'; exit 1; fi
 check grep -q v2.5.4 "$is_sh_dir/xray.sh"
 script_fixture=sh.zip
+atomic_json "$is_conf_dir/VLESS-REALITY-443.json" "$(jq '(.inbounds[] | select(.streamSettings.network=="xhttp") | .streamSettings.xhttpSettings.xmux) |= (del(.maxConnections) | .maxConcurrency = "16-32")' "$is_conf_dir/VLESS-REALITY-443.json")"
+printf '4\n' > "$is_core_dir/.schema-version"
 check safe_update sh "$target_sh_ver"
 check grep -q "$target_sh_ver" "$is_sh_dir/xray.sh"
 check grep -q 'external patch sentinel' "$is_sh_dir/ipquality_patch.sh"
 check grep -q v2.5.4 "$is_core_dir/.previous/sh/xray.sh"
-pass 'script update rejects bad syntax, keeps previous scripts and preserves external patch files'
+check test "$(cat "$is_core_dir/.schema-version")" = 5
+check jq -e 'any(.inbounds[]; .streamSettings.network=="xhttp" and .streamSettings.xhttpSettings.xmux.maxConnections=="2-3" and (.streamSettings.xhttpSettings.xmux | has("maxConcurrency") | not))' "$is_conf_dir/VLESS-REALITY-443.json"
+pass 'script update rejects bad syntax, keeps previous scripts, preserves external patch files and auto-migrates schema'
 
 (
     . <(sed -n '/^download() {/,/^# get server ip/p' "$repo/install.sh")

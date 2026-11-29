@@ -26,8 +26,20 @@ for mode in ('single', 'split', 'vision'):
             assert primary['xhttp-opts']['download-settings']['dialer-proxy'] == ''
     if primary['tls']:
         assert isinstance(primary['reality-opts']['short-id'], str), primary
+    if mode == 'single':
+        opts = primary['xhttp-opts']
+        assert opts['mode'] == 'stream-one', opts
+        assert opts['reuse-settings']['max-connections'] == '3-4', opts
+        assert 'max-concurrency' not in opts['reuse-settings'], opts
     if mode == 'split':
-        assert primary['xhttp-opts']['download-settings']['server'] != primary['server']
+        opts = primary['xhttp-opts']
+        assert opts['mode'] == 'stream-up', opts
+        assert opts['reuse-settings']['max-connections'] == '2-3', opts
+        assert 'max-concurrency' not in opts['reuse-settings'], opts
+        dl_reuse = opts['download-settings']['reuse-settings']
+        assert dl_reuse['max-connections'] == '3-4', opts
+        assert 'max-concurrency' not in dl_reuse, opts
+        assert opts['download-settings']['server'] != primary['server']
     if os.environ.get('MIHOMO_TEST_BIN'):
         config = directory / (mode + '-mihomo.yaml')
         config.write_text('proxies:\n' + ''.join('  ' + line + '\n' for line in fragment.splitlines()) +
